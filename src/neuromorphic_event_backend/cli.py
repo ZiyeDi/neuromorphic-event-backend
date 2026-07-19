@@ -5,15 +5,20 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated
 
+import pandas as pd
 import typer
 import uvicorn
 from rich import print as rich_print
 
 from neuromorphic_event_backend.api.app import create_app
 from neuromorphic_event_backend.config import load_config
-from neuromorphic_event_backend.io.event_loader import load_events
+from neuromorphic_event_backend.datasets.splitting import grouped_train_validation_test_split
+from neuromorphic_event_backend.datasets.windowing import fixed_time_windows
+from neuromorphic_event_backend.features.feature_pipeline import build_feature_tables
+from neuromorphic_event_backend.io.event_loader import load_events, save_events
+from neuromorphic_event_backend.io.metadata_loader import load_metadata
 from neuromorphic_event_backend.io.oscilloscope_adapter import adapt_oscilloscope_files
-from neuromorphic_event_backend.io.waveform_loader import save_waveforms
+from neuromorphic_event_backend.io.waveform_loader import load_waveforms, save_waveforms
 from neuromorphic_event_backend.logging_utils import configure_logging
 from neuromorphic_event_backend.pipelines.generate_demo import (
     extract_demo_features,
@@ -52,15 +57,86 @@ def prepare(config: Annotated[Path, typer.Option(exists=True)]) -> None:
         event_path = root / options["event_path"]
         if not event_path.exists():
             raise typer.BadParameter(f"Measured event file not found: {event_path}")
-        load_events(event_path)
+        events = load_events(event_path)
         pattern = options["waveform_glob"]
         waveform_paths = sorted(root.glob(pattern))
         if not waveform_paths:
             raise typer.BadParameter(f"No oscilloscope files match: {root / pattern}")
         waveforms = adapt_oscilloscope_files(waveform_paths, options)
-        target = root / options.get("processed_dir", "data/processed") / "waveforms.parquet"
-        save_waveforms(waveforms, target)
-        rich_print(f"Prepared measured waveforms: {target}")
+        common_recordings = sorted(set(events["recording_id"]) & set(waveforms["recording_id"]))
+        if not common_recordings:
+            raise typer.BadParameter(
+                "No recording_id is shared by events and oscilloscope captures; "
+                "use matching IDs before alignment"
+            )
+        tolerance = float(options.get("alignment_tolerance_us", 100))
+        recording_rows = []
+        for sample_id, recording_id in enumerate(common_recordings):
+            event_part = events.loc[events["recording_id"].eq(recording_id)]
+            waveform_part = waveforms.loc[waveforms["recording_id"].eq(recording_id)]
+            residual = abs(
+                float(event_part["timestamp_us"].min()) - float(waveform_part["timestamp_us"].min())
+            )
+            if residual > tolerance:
+                raise typer.BadParameter(
+                    f"Alignment residual for {recording_id} is {residual:.3f} us, "
+                    f"above tolerance {tolerance:.3f} us"
+                )
+            positive = event_part.loc[event_part["label"].eq(1)]
+            recording_rows.append(
+                {
+                    "sample_id": sample_id,
+                    "run_id": str(event_part["run_id"].iloc[0]),
+                    "recording_id": recording_id,
+                    "duration_us": int(
+                        min(
+                            event_part["timestamp_us"].max(),
+                            waveform_part["timestamp_us"].max(),
+                        )
+                        + 1
+                    ),
+                    "anomaly_start_us": (
+                        float(positive["timestamp_us"].min())
+                        if not positive.empty
+                        else float("nan")
+                    ),
+                    "anomaly_type": (
+                        str(positive["anomaly_type"].mode().iloc[0])
+                        if not positive.empty
+                        else "normal"
+                    ),
+                    "data_source": "measured",
+                    "is_synthetic": False,
+                    "alignment_residual_us": residual,
+                }
+            )
+        recordings = pd.DataFrame(recording_rows)
+        if len(recordings) < 3:
+            raise typer.BadParameter(
+                "At least three matched recording_id groups are required for train/validation/test"
+            )
+        windows = fixed_time_windows(
+            recordings,
+            float(options.get("window_size_ms", 50)),
+            float(options.get("window_stride_ms", 25)),
+        )
+        windows = grouped_train_validation_test_split(
+            windows,
+            float(options.get("train_fraction", 0.6)),
+            float(options.get("validation_fraction", 0.2)),
+            int(options.get("random_seed", 42)),
+        )
+        processed = root / options.get("processed_dir", "data/processed")
+        event_target = processed / "events.parquet"
+        waveform_target = processed / "waveforms.parquet"
+        save_events(events.loc[events["recording_id"].isin(common_recordings)], event_target)
+        save_waveforms(
+            waveforms.loc[waveforms["recording_id"].isin(common_recordings)],
+            waveform_target,
+        )
+        recordings.to_parquet(processed / "recordings.parquet", index=False)
+        windows.to_parquet(processed / "windows.parquet", index=False)
+        rich_print(f"Prepared measured data: {processed}")
     else:
         prepared = prepare_demo_data(options)
         rich_print(f"Prepared data: {prepared['output_dir']}")
@@ -70,6 +146,28 @@ def prepare(config: Annotated[Path, typer.Option(exists=True)]) -> None:
 def extract_features(config: Annotated[Path, typer.Option(exists=True)]) -> None:
     """Extract four feature representations from prepared demo inputs."""
     stage_options = load_config(config)
+    root = config.resolve().parent.parent
+    processed = root / "data" / "processed"
+    measured_paths = {
+        "events": processed / "events.parquet",
+        "waveforms": processed / "waveforms.parquet",
+        "windows": processed / "windows.parquet",
+    }
+    if "data" not in stage_options and all(path.exists() for path in measured_paths.values()):
+        measured_config = load_config(config.resolve().parent / "measured_data.yaml")
+        metadata = load_metadata(root / measured_config["metadata_path"])
+        tables = build_feature_tables(
+            load_events(measured_paths["events"]),
+            load_waveforms(measured_paths["waveforms"]),
+            pd.read_parquet(measured_paths["windows"]),
+            tuple(metadata.event_sensor_resolution),
+            float(metadata.sample_rate_hz),
+            stage_options,
+        )
+        for name, table in tables.items():
+            table.to_parquet(processed / f"features_{name}.parquet", index=False)
+        rich_print({name: table.shape for name, table in tables.items()})
+        return
     synthetic = stage_options if "data" in stage_options else _synthetic_base(config)
     if "data" not in stage_options:
         synthetic["features"].update(
@@ -88,7 +186,11 @@ def train(
 ) -> None:
     """Train one classical model on an existing group-split representation."""
     root = config.resolve().parent.parent
-    feature_path = root / "data" / "demo" / f"features_{representation}.parquet"
+    candidates = [
+        root / "data" / "processed" / f"features_{representation}.parquet",
+        root / "data" / "demo" / f"features_{representation}.parquet",
+    ]
+    feature_path = next((path for path in candidates if path.exists()), candidates[-1])
     if not feature_path.exists():
         raise typer.BadParameter("Prepare and extract features before training")
     output = root / "checkpoints" / f"{representation}.joblib"
