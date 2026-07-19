@@ -22,7 +22,10 @@ from neuromorphic_event_backend.datasets.synthetic_periodic import generate_peri
 from neuromorphic_event_backend.datasets.windowing import fixed_time_windows
 from neuromorphic_event_backend.evaluation.anomaly_metrics import anomaly_metrics
 from neuromorphic_event_backend.evaluation.bootstrap import bootstrap_confidence_interval
-from neuromorphic_event_backend.evaluation.compression import compression_metrics
+from neuromorphic_event_backend.evaluation.compression import (
+    compression_metrics,
+    raw_event_transport_metrics,
+)
 from neuromorphic_event_backend.evaluation.statistical_tests import paired_wilcoxon
 from neuromorphic_event_backend.features.feature_pipeline import (
     build_feature_tables,
@@ -310,19 +313,74 @@ def run_demo(config: dict[str, Any]) -> Path:
     for representation, table in tables.items():
         feature_count = len(feature_columns(table))
         for window in table.loc[table["split"].eq("test")].itertuples(index=False):
-            values = compression_metrics(
-                counts[int(window.window_id)],
-                feature_count,
-                (window.end_us - window.start_us) / 1_000_000,
-                payload,
-            )
+            duration_s = (window.end_us - window.start_us) / 1_000_000
+            if representation == "raw_event":
+                values = raw_event_transport_metrics(
+                    counts[int(window.window_id)], duration_s, payload
+                )
+                transport_mode = "all_raw_events"
+            else:
+                values = compression_metrics(
+                    counts[int(window.window_id)], feature_count, duration_s, payload
+                )
+                transport_mode = "window_feature_packet"
             compression_rows.append(
-                {"window_id": window.window_id, "representation": representation, **values}
+                {
+                    "window_id": window.window_id,
+                    "representation": representation,
+                    "transport_mode": transport_mode,
+                    **values,
+                }
             )
+    reference = tables["software_event_features"]
+    for window in reference.loc[reference["split"].eq("test")].itertuples(index=False):
+        duration_s = (window.end_us - window.start_us) / 1_000_000
+        values = compression_metrics(
+            counts[int(window.window_id)],
+            0,
+            duration_s,
+            payload,
+            anomalous=bool(window.label),
+            anomaly_only=True,
+        )
+        compression_rows.append(
+            {
+                "window_id": window.window_id,
+                "representation": "anomaly_only",
+                "transport_mode": "anomaly_event_packet_only",
+                **values,
+            }
+        )
     compression_frame = pd.DataFrame(compression_rows)
-    compression_by_representation = compression_frame.groupby("representation")[
+    compression_summary = (
+        compression_frame.groupby(["representation", "transport_mode"], as_index=False)
+        .agg(
+            raw_payload_bytes=("raw_payload_bytes", "sum"),
+            transmitted_payload_bytes=("transmitted_payload_bytes", "sum"),
+            packets_per_second=("packets_per_second", "mean"),
+            events_per_packet=("events_per_packet", "mean"),
+            bytes_per_second=("bytes_per_second", "mean"),
+        )
+        .sort_values("representation")
+    )
+    compression_summary["compression_ratio"] = np.where(
+        compression_summary["transmitted_payload_bytes"] > 0,
+        compression_summary["raw_payload_bytes"] / compression_summary["transmitted_payload_bytes"],
+        np.inf,
+    )
+    compression_summary["bandwidth_reduction_percent"] = np.where(
+        compression_summary["raw_payload_bytes"] > 0,
+        (
+            1
+            - compression_summary["transmitted_payload_bytes"]
+            / compression_summary["raw_payload_bytes"]
+        )
+        * 100,
+        0,
+    )
+    compression_by_representation = compression_summary.set_index("representation")[
         "compression_ratio"
-    ].mean()
+    ]
     metrics_frame["compression_ratio"] = metrics_frame["representation"].map(
         compression_by_representation
     )
@@ -333,6 +391,7 @@ def run_demo(config: dict[str, Any]) -> Path:
     )
     predictions_frame.to_parquet(run_dir / "predictions.parquet", index=False)
     compression_frame.to_csv(run_dir / "compression.csv", index=False)
+    compression_summary.to_csv(run_dir / "compression_summary.csv", index=False)
     latency_frame = metrics_frame[
         ["representation", "model", "seed", "inference_latency_ms_per_window"]
     ].copy()

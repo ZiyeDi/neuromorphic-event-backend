@@ -5,6 +5,25 @@ from __future__ import annotations
 from typing import Any
 
 
+def raw_event_transport_metrics(
+    event_count: int,
+    window_duration_s: float,
+    assumptions: dict[str, Any],
+) -> dict[str, float]:
+    """Account for transmitting every raw event without feature compression."""
+    raw = int(event_count * int(assumptions["event_bytes"]))
+    return {
+        "raw_payload_bytes": float(raw),
+        "transmitted_payload_bytes": float(raw),
+        "compression_ratio": 1.0,
+        "bandwidth_reduction": 0.0,
+        "bandwidth_reduction_percent": 0.0,
+        "packets_per_second": float(1 / max(window_duration_s, 1e-12)),
+        "events_per_packet": float(event_count),
+        "bytes_per_second": float(raw / max(window_duration_s, 1e-12)),
+    }
+
+
 def compression_metrics(
     event_count: int,
     feature_count: int,
