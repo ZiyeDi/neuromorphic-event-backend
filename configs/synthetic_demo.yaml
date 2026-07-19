@@ -1,0 +1,57 @@
+experiment_name: synthetic_periodic_demo
+random_seed: 42
+output_dir: data/demo
+report_root: reports/runs
+data:
+  resolution: [48, 48]
+  duration_ms: 1200
+  frame_interval_ms: 5
+  recordings_per_class: 3
+  contrast_threshold: 0.22
+  background_activity_rate: 0.0004
+  timestamp_jitter_us: 20
+  event_dropout_probability: 0.01
+  motion_period_ms: 180
+  motion_amplitude: 14
+  noise_level: 0.015
+  anomaly_start_fraction: 0.5
+windowing:
+  window_size_ms: 50
+  window_stride_ms: 25
+  fixed_event_count: 256
+surrogate:
+  sample_rate_hz: 10000
+  alpha: 0.9
+  beta: 0.7
+  gamma: 0.6
+  coupling: 0.45
+  input_gain: 1.4
+  dt_scale: 0.08
+split:
+  train_fraction: 0.6
+  validation_fraction: 0.2
+  test_fraction: 0.2
+model:
+  names: [logistic_regression, random_forest]
+  primary_metric: auprc
+  threshold_metric: f1
+  seeds: [11, 22, 33, 44, 55]
+features:
+  nonlinear_enabled: true
+  recurrence_enabled: true
+  min_nonlinear_samples: 64
+  frequency_bands_hz:
+    low: [0, 50]
+    mid: [50, 500]
+    high: [500, 5000]
+payload:
+  event_bytes: 8
+  timestamp_bytes: 4
+  feature_dtype_bytes: 4
+  packet_header_bytes: 12
+  anomaly_packet_fields: 7
+visualization:
+  formats: [png, svg, pdf]
+  dpi: 180
+  make_animation: false
+

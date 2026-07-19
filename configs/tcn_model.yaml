@@ -1,0 +1,11 @@
+random_seed: 42
+device: cpu
+input_channels: 2
+channels: [16, 16]
+kernel_size: 3
+dropout: 0.1
+learning_rate: 0.001
+batch_size: 32
+max_epochs: 100
+patience: 10
+

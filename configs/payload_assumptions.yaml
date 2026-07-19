@@ -1,0 +1,6 @@
+event_bytes: 8
+timestamp_bytes: 4
+feature_dtype_bytes: 4
+packet_header_bytes: 12
+anomaly_packet_fields: 7
+

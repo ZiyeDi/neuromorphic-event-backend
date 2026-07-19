@@ -1,0 +1,28 @@
+random_seed: 42
+models:
+  logistic_regression:
+    C: 1.0
+    max_iter: 2000
+    class_weight: balanced
+  linear_svm:
+    C: 1.0
+    class_weight: balanced
+  random_forest:
+    n_estimators: 200
+    max_depth: 8
+    class_weight: balanced
+  hist_gradient_boosting:
+    max_iter: 200
+    max_depth: 5
+  mlp:
+    hidden_layer_sizes: [32, 16]
+    max_iter: 500
+  isolation_forest:
+    n_estimators: 200
+    contamination: auto
+  one_class_svm:
+    nu: 0.05
+    gamma: scale
+primary_metric: auprc
+threshold_metric: f1
+
