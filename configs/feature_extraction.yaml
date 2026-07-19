@@ -1,0 +1,14 @@
+nonlinear_enabled: true
+recurrence_enabled: true
+min_nonlinear_samples: 64
+normalization: standard
+frequency_bands_hz:
+  low: [0, 50]
+  mid: [50, 500]
+  high: [500, 5000]
+waveform:
+  remove_dc: true
+  lowpass_hz: null
+  bandpass_hz: null
+  preserve_unfiltered: true
+

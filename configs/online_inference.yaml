@@ -1,0 +1,9 @@
+model_path: checkpoints/best_model.joblib
+threshold: 0.5
+window_size_ms: 50
+window_stride_ms: 25
+representation: software_event_features
+payload_config: configs/payload_assumptions.yaml
+host: 127.0.0.1
+port: 8000
+

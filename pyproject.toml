@@ -1,0 +1,68 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "neuromorphic-event-backend"
+version = "0.1.0"
+description = "Reproducible backend validation for neuromorphic event sensing"
+readme = "README.md"
+requires-python = ">=3.10,<3.12"
+license = {text = "MIT"}
+authors = [{name = "ZiyeDi"}]
+dependencies = [
+  "numpy>=1.23,<3",
+  "pandas>=1.5,<3",
+  "scipy>=1.9,<2",
+  "scikit-learn>=1.2,<2",
+  "matplotlib>=3.6,<4",
+  "PyYAML>=6,<7",
+  "pyarrow>=10,<20",
+  "joblib>=1.2,<2",
+  "typer>=0.9,<1",
+  "rich>=13,<15",
+  "pydantic>=2,<3",
+  "fastapi>=0.110,<1",
+  "uvicorn>=0.24,<1",
+]
+
+[project.optional-dependencies]
+sequence = ["torch>=2.0"]
+dev = ["pytest>=7", "pytest-cov>=4", "ruff>=0.6", "httpx>=0.25"]
+energy = ["pynvml>=11.5"]
+
+[project.scripts]
+neb = "neuromorphic_event_backend.cli:app"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.coverage.run]
+source = ["src/neuromorphic_event_backend"]
+omit = [
+  "*/api/app.py",
+  "*/cli.py",
+  "*/logging_utils.py",
+  "*/models/gru.py",
+  "*/models/mlp.py",
+  "*/models/tcn.py",
+  "*/pipelines/*",
+  "*/visualization/*",
+]
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 80
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+exclude = ["data", "reports"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "RUF"]
+ignore = ["E501"]

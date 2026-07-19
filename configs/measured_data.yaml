@@ -1,0 +1,23 @@
+experiment_name: measured_nb02
+data_source: measured
+event_path: data/raw/events.parquet
+waveform_glob: data/raw/oscilloscope/*.csv
+metadata_path: data/raw/metadata.yaml
+processed_dir: data/processed
+columns:
+  time: Time
+  input: CH1
+  out1: CH2
+  out2: CH3
+  supply_current: CH4
+  supply_voltage: CH5
+time_unit: s
+skip_rows: 0
+delimiter: auto
+trigger_threshold: 0.5
+trigger_refractory_period_us: 1000
+sync_offset_us: 0
+alignment_tolerance_us: 100
+window_size_ms: 50
+window_stride_ms: 25
+

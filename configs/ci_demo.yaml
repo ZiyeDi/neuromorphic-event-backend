@@ -1,0 +1,57 @@
+experiment_name: ci_synthetic_demo
+random_seed: 7
+output_dir: data/demo
+report_root: reports/runs
+data:
+  resolution: [24, 24]
+  duration_ms: 300
+  frame_interval_ms: 10
+  recordings_per_class: 1
+  contrast_threshold: 0.2
+  background_activity_rate: 0.0002
+  timestamp_jitter_us: 5
+  event_dropout_probability: 0.05
+  motion_period_ms: 100
+  motion_amplitude: 6
+  noise_level: 0.005
+  anomaly_start_fraction: 0.5
+windowing:
+  window_size_ms: 50
+  window_stride_ms: 50
+  fixed_event_count: 128
+surrogate:
+  sample_rate_hz: 2000
+  alpha: 0.9
+  beta: 0.7
+  gamma: 0.6
+  coupling: 0.45
+  input_gain: 1.4
+  dt_scale: 0.08
+split:
+  train_fraction: 0.6
+  validation_fraction: 0.2
+  test_fraction: 0.2
+model:
+  names: [logistic_regression]
+  primary_metric: auprc
+  threshold_metric: f1
+  seeds: [7]
+features:
+  nonlinear_enabled: true
+  recurrence_enabled: true
+  min_nonlinear_samples: 16
+  frequency_bands_hz:
+    low: [0, 20]
+    mid: [20, 200]
+    high: [200, 1000]
+payload:
+  event_bytes: 8
+  timestamp_bytes: 4
+  feature_dtype_bytes: 4
+  packet_header_bytes: 12
+  anomaly_packet_fields: 7
+visualization:
+  formats: [png]
+  dpi: 100
+  make_animation: false
+
